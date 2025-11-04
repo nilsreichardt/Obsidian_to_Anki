@@ -75,11 +75,17 @@ export class FileManager {
     }
 
     findFilesThatAreNotIgnored(files:TFile[], data:ParsedSettings):TFile[]{
-        let ignoredFiles = []
-        ignoredFiles = multimatch(files.map(file => file.path), data.ignored_file_globs)
+        const filePaths = files.map(file => file.path)
+        const ignoredFiles = new Set(multimatch(filePaths, data.ignored_file_globs ?? []))
+        let includedFiles: Set<string>
+        if (data.scanned_file_globs && data.scanned_file_globs.length > 0) {
+            includedFiles = new Set(multimatch(filePaths, data.scanned_file_globs))
+        } else {
+            includedFiles = new Set(filePaths)
+        }
 
-        let notIgnoredFiles = files.filter(file => !ignoredFiles.contains(file.path))
-        return notIgnoredFiles;
+        const filteredFiles = files.filter(file => includedFiles.has(file.path) && !ignoredFiles.has(file.path))
+        return filteredFiles
     }
 
     getFolderPathList(file: TFile): TFolder[] {

@@ -18,6 +18,8 @@ export const DEFAULT_IGNORED_FILE_GLOBS = [
 	'**/*.excalidraw.md'
 ];
 
+export const DEFAULT_SCANNED_FILE_GLOBS: string[] = [];
+
 export class SettingsTab extends PluginSettingTab {
 
 	setup_custom_regexp(note_type: string, row_cells: HTMLCollection) {
@@ -429,7 +431,7 @@ export class SettingsTab extends PluginSettingTab {
 				}
 			)
 	}
-	setup_ignore_files() {
+	setup_file_filters() {
 		let { containerEl } = this;
 		const plugin = (this as any).plugin
 		let ignored_files_settings = containerEl.createEl('h3', { text: 'Ignored File Settings' })
@@ -457,6 +459,30 @@ export class SettingsTab extends PluginSettingTab {
 				text.inputEl.rows = 10
 				text.inputEl.cols = 30
 			});
+
+		let scanned_files_settings = containerEl.createEl('h3', { text: 'Scanned File Settings' })
+		plugin.settings["SCANNED_FILE_GLOBS"] = plugin.settings.hasOwnProperty("SCANNED_FILE_GLOBS") ? plugin.settings["SCANNED_FILE_GLOBS"] : DEFAULT_SCANNED_FILE_GLOBS
+		const includeDescriptionFragment = document.createDocumentFragment();
+		includeDescriptionFragment.createEl("span", { text: "Glob patterns for files to scan. Leave empty to scan everything. One pattern per line. Check the " })
+		includeDescriptionFragment.createEl("a", { text: "README.md", href: "https://github.com/Pseudonium/Obsidian_to_Anki?tab=readme-ov-file#features" });
+		includeDescriptionFragment.createEl("span", { text: " for examples and further resources." })
+
+		new Setting(scanned_files_settings)
+			.setName("Patterns to scan")
+			.setDesc(includeDescriptionFragment)
+			.addTextArea(text => {
+				text.setValue(plugin.settings.SCANNED_FILE_GLOBS.join("\n"))
+					.setPlaceholder("Examples: 'Lectures/**', 'Language/*'")
+					.onChange((value) => {
+						let includeLines = value.split("\n")
+						includeLines = includeLines.filter(e => e.trim() != "")
+						plugin.settings.SCANNED_FILE_GLOBS = includeLines
+
+						plugin.saveAllData()
+					})
+				text.inputEl.rows = 10
+				text.inputEl.cols = 30
+			});
 	}
 
 	setup_display() {
@@ -470,7 +496,7 @@ export class SettingsTab extends PluginSettingTab {
 		this.setup_syntax()
 		this.setup_defaults()
 		this.setup_buttons()
-		this.setup_ignore_files()
+		this.setup_file_filters()
 	}
 
 	async display() {

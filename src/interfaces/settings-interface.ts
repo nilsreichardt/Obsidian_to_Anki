@@ -29,7 +29,8 @@ export interface PluginSettings {
 		"ID Comments": boolean,
 		"Add Obsidian Tags": boolean
 	},
-	IGNORED_FILE_GLOBS:string[]
+	IGNORED_FILE_GLOBS: string[]
+	SCANNED_FILE_GLOBS: string[]
 }
 
 export interface FileData {
@@ -61,4 +62,5 @@ export interface ParsedSettings extends FileData {
 	folder_decks: Record<string, string>
 	folder_tags: Record<string, string>
 	ignored_file_globs: string[]
+	scanned_file_globs: string[]
 }

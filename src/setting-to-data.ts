@@ -43,6 +43,7 @@ export async function settingToData(app: App, settings: PluginSettings, fields_d
     result.add_context = settings.Defaults["Add Context"]
     result.add_obs_tags = settings.Defaults["Add Obsidian Tags"]
     result.ignored_file_globs = settings.IGNORED_FILE_GLOBS ?? [];
+    result.scanned_file_globs = settings.SCANNED_FILE_GLOBS ?? [];
 
     return result
 }
