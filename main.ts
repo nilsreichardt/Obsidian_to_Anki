@@ -5,6 +5,7 @@ import { DEFAULT_IGNORED_FILE_GLOBS, SettingsTab } from './src/settings'
 import { ANKI_ICON } from './src/constants'
 import { settingToData } from './src/setting-to-data'
 import { FileManager } from './src/files-manager'
+import multimatch from 'multimatch'
 
 export default class MyPlugin extends Plugin {
 
@@ -13,6 +14,52 @@ export default class MyPlugin extends Plugin {
 	fields_dict: Record<string, string[]>
 	added_media: string[]
 	file_hashes: Record<string, string>
+
+	private usesGlobSyntax(input: string): boolean {
+		const trimmed = input.trim()
+		const candidate = trimmed.startsWith('!') ? trimmed.slice(1) : trimmed
+		return /[*?\[\]\{\}]/.test(candidate)
+	}
+
+	private normalizeFolderKey(path: string): string {
+		const trimmed = path.trim()
+		const withoutLeading = trimmed.replace(/^\/+/, '')
+		return withoutLeading.replace(/\/+$/, '')
+	}
+
+	private normalizeGlobPattern(pattern: string): string {
+		const trimmed = pattern.trim()
+		if (trimmed.startsWith('!')) {
+			const inner = trimmed.slice(1).replace(/^\/+/, '')
+			return `!${inner}`
+		}
+		return trimmed.replace(/^\/+/, '')
+	}
+
+	private getFolderMapByPath(): Map<string, TFolder> {
+		const folderMap = new Map<string, TFolder>()
+		for (const abstract of this.app.vault.getAllLoadedFiles()) {
+			if (abstract instanceof TFolder) {
+				const key = this.normalizeFolderKey(abstract.path)
+				folderMap.set(key, abstract)
+			}
+		}
+		return folderMap
+	}
+
+	private addUniqueFilesFromFolder(folder: TFolder, seenFilePaths: Set<string>, accumulator: TFile[]): void {
+		const files = this.getAllTFilesInFolder(folder)
+		for (const file of files) {
+			if (!seenFilePaths.has(file.path)) {
+				seenFilePaths.add(file.path)
+				accumulator.push(file)
+			}
+		}
+	}
+
+	private getFolderDisplayPath(folder: TFolder): string {
+		return folder.isRoot() ? '/' : folder.path
+	}
 
 	async getDefaultSettings(): Promise<PluginSettings> {
 		let settings: PluginSettings = {
@@ -195,17 +242,57 @@ export default class MyPlugin extends Plugin {
 		}
 		new Notice("Successfully connected to Anki! This could take a few minutes - please don't close Anki until the plugin is finished")
 		const data: ParsedSettings = await settingToData(this.app, this.settings, this.fields_dict)
-		const scanDirs = this.settings.Defaults["Scan Directories"];
-		let manager = null;
-		if (scanDirs && scanDirs.length > 0) {
-			let markdownFiles = [];
-			for (const dirPath of scanDirs) {
-				const scanDir = this.app.vault.getAbstractFileByPath(dirPath);
-				if (scanDir instanceof TFolder) {
-					console.info("Using custom scan directory: " + scanDir.path)
-					markdownFiles.push(...this.getAllTFilesInFolder(scanDir));
+		const configuredScanDirs = (this.settings.Defaults["Scan Directories"] ?? []).map(dir => dir.trim()).filter(dir => dir !== "")
+		let manager: FileManager
+		if (configuredScanDirs.length > 0) {
+			const folderMap = this.getFolderMapByPath()
+			const folderPaths = Array.from(folderMap.keys())
+			const markdownFiles: TFile[] = []
+			const seenFilePaths = new Set<string>()
+			const processedFolders = new Set<string>()
+
+			for (const pattern of configuredScanDirs) {
+				if (this.usesGlobSyntax(pattern)) {
+					const normalizedPattern = this.normalizeGlobPattern(pattern)
+					const matchedPaths = multimatch(folderPaths, normalizedPattern)
+					if (matchedPaths.length === 0) {
+						new Notice(`No directories matched pattern "${pattern}"`)
+						continue
+					}
+					for (const matchedPath of matchedPaths) {
+						const folder = folderMap.get(matchedPath)
+						if (!folder) {
+							continue
+						}
+						if (!processedFolders.has(folder.path)) {
+							processedFolders.add(folder.path)
+							console.info(`Using custom scan directory from pattern "${pattern}": ${this.getFolderDisplayPath(folder)}`)
+						}
+						this.addUniqueFilesFromFolder(folder, seenFilePaths, markdownFiles)
+					}
 				} else {
-					new Notice("Error: incorrect path for scan directory " + dirPath)
+					const normalizedPath = this.normalizeFolderKey(pattern)
+					let folder = folderMap.get(normalizedPath)
+					if (!folder) {
+						const candidatePaths = Array.from(new Set([pattern, normalizedPath]))
+						for (const candidate of candidatePaths) {
+							const directFolder = this.app.vault.getAbstractFileByPath(candidate)
+							if (directFolder instanceof TFolder) {
+								folder = directFolder
+								break
+							}
+						}
+					}
+
+					if (folder) {
+						if (!processedFolders.has(folder.path)) {
+							processedFolders.add(folder.path)
+							console.info("Using custom scan directory: " + this.getFolderDisplayPath(folder))
+						}
+						this.addUniqueFilesFromFolder(folder, seenFilePaths, markdownFiles)
+					} else {
+						new Notice("Error: incorrect path for scan directory " + pattern)
+					}
 				}
 			}
 			manager = new FileManager(this.app, data, markdownFiles, this.file_hashes, this.added_media)
